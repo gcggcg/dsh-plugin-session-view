@@ -314,16 +314,17 @@ window.__ModuleLoader__.load({
     async function readConnectorRows(ctx) {
       const remote = ctx.remote;
       let connectors;
-      let streamFactory;
       try {
         connectors = remote === undefined || remote === null ? undefined : remote.connectors;
-        streamFactory = remote === undefined || remote === null ? undefined : remote.$stream;
+        if (remote === undefined || remote === null || typeof remote.$stream !== 'function') return undefined;
       } catch {
         return undefined;
       }
-      if (connectors === undefined || typeof connectors.watchServers !== 'function' || typeof streamFactory !== 'function') return undefined;
+      if (connectors === undefined || typeof connectors.watchServers !== 'function') return undefined;
 
-      const stream = streamFactory({
+      // ClientRemote.$stream reads this.connection. Call it on the client
+      // rather than through a detached function, or stream setup throws.
+      const stream = remote.$stream({
         name: 'Session Plugin View: MCP servers',
         open: (signal) => connectors.watchServers(signal),
         ended: () => new Error('MCP server list stream ended'),

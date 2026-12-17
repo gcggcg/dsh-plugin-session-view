@@ -419,7 +419,15 @@ function managedStream(signal) {
 ctx.remote = {
   pluginInventory: { list: async () => ({ ok: true, value: inventory }) },
   skills: { list: async () => ({ ok: true, value: { skills: [] } }) },
-  $stream: (options) => options.open(new AbortController().signal),
+  // ClientRemote.$stream reads this.connection; detaching it from ctx.remote
+  // throws "Cannot read properties of undefined (reading 'connection')".
+  // Keep the receiver dependency in the fake so the smoke test exercises the
+  // same calling convention as the real Gateway client.
+  connection: { interactions: 'answer' },
+  $stream: function (options) {
+    if (this.connection.interactions === 'none') throw new Error('$stream requires interactions=answer');
+    return options.open(new AbortController().signal);
+  },
   connectors: {
     watchServers: (signal) => managedStream(signal),
     setServerEnabled: async (...args) => {

@@ -38,7 +38,7 @@ dsh plugin --profile desktop add link:<本仓库绝对路径>
 
 ## 兼容性
 
-- DSH `>=0.2.1-rc.3 <0.3.0-0`
+- DSH `>=0.3.0-rc.3 <0.4.0-0`（使用新版原生连接器与插件管理接口；不再兼容旧版内部接口）
 - 以 bundle 形式安装（声明 `dsh.bundle.patch`），客户端入口 `exports["./client"]`。
 - MCP 服务本身需要在 profile 的 `cordis.patch.yml` 中先配置；面板只负责展示和启停。
 

@@ -195,7 +195,7 @@ node publish/prepare.mjs --name dsh-plugin-session-view --author "…" --repo "�
           "version": "1.0.0",
           "publishTimestamp": 1793083135,
           "source": { "type": "npm", "registry": "https://registry.npmjs.org/" },
-          "engines": { "dsh": ">=0.2.1-rc.3 <0.3.0-0" }
+          "engines": { "dsh": ">=0.3.0-rc.3 <0.4.0-0" }
         }
       ]
     }
@@ -293,7 +293,7 @@ cd ../.. && node publish/prepare.mjs --name dsh-plugin-session-view --author "�
   「插件」页停用或移除该 link 安装。
 - **npm 包名、补丁 `name` 与 `client.js` 的模块 id 必须一致**：`prepare.mjs` 会在发布时同步改写补丁
   `name` 与客户端模块 id；手工改名时三处都要改，否则浏览器端模块不会注册，面板图标不会出现。
-- **`engines.dsh`**：默认 `>=0.2.1-rc.3 <0.3.0-0`（本机运行 0.2.1-rc.3）。范围写错会被 DSH 判为不兼容并拒绝安装，
+- **`engines.dsh`**：默认 `>=0.3.0-rc.3 <0.4.0-0`（本机运行 0.3.0-rc.3）。范围写错会被 DSH 判为不兼容并拒绝安装，
   可用 `plugin_manager` 的版本豁免临时放行。
 - **图标**：dshopen 会从发布包的 `icon` 字段或导出的 `./icon` 读取（≤256 KiB，SVG/PNG/JPEG/WebP）；
   自建索引则由你自己托管图标（相对路径）。

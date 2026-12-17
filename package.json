@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-session-view",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Session plugin, MCP server and skill panel for the DeepSeek Harness Web conversation view, with a one-click GitHub star shortcut.",
   "license": "MIT",
@@ -20,7 +20,7 @@
     "icon.svg"
   ],
   "engines": {
-    "dsh": ">=0.2.1-rc.3 <0.3.0-0"
+    "dsh": ">=0.3.0-rc.3 <0.4.0-0"
   },
   "scripts": {
     "smoke": "node smoke.mjs",

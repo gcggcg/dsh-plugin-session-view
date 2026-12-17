@@ -60,7 +60,7 @@ const factoryRequire = (specifier) => {
 const client = captured.factory(factoryRequire);
 assert.deepEqual(
   client.inject,
-  ['slots', 'locale', 'remote', 'remote.pluginInventory', 'remote.skills', 'remote.pluginManager', 'sessions'],
+  ['slots', 'locale', 'remote', 'remote.pluginInventory', 'remote.skills', 'remote.pluginManager', 'remote.connectors', 'sessions'],
   'client inject roster',
 );
 
@@ -68,8 +68,12 @@ assert.deepEqual(
 // Service, and reading one that the fiber does not list in `inject` throws
 // `cannot get property "<name>" without inject`. Every remote namespace the
 // bundle reads must therefore be declared.
+// `remote.$stream` is a method on the root remote service, not a generated
+// remote namespace, so it does not belong in the injection roster.
 const remoteReads = new Set(
-  [...source.matchAll(/(?<![\w$])remote\.([A-Za-z_$][\w$]*)/g)].map((match) => match[1]),
+  [...source.matchAll(/(?<![\w$])remote\.([A-Za-z_$][\w$]*)/g)]
+    .map((match) => match[1])
+    .filter((name) => !name.startsWith('$')),
 );
 assert.ok(remoteReads.size > 0, 'the bundle reads at least one remote namespace');
 for (const namespace of remoteReads) {
@@ -216,6 +220,7 @@ assert.equal(typeof injected.load, 'function');
 assert.equal(typeof injected.resolveText, 'function');
 assert.equal(typeof injected.setPluginEnabled, 'function');
 assert.equal(typeof injected.setBundleEnabled, 'function');
+assert.equal(typeof injected.setMcpServerEnabled, 'function');
 
 let snapshot = await injected.load({ presetId: 'standard' });
 assert.equal(snapshot.presetName, 'Standard');
@@ -383,6 +388,121 @@ for (const status of ['loading', 'error']) {
 // a missing standard prop set never throws
 tree = render({ t: undefined, useProjection: undefined });
 assert.ok(tree);
+
+// ---- DSH 0.3.x native managed MCP servers --------------------------------
+// `connectors.watchServers` is a stream. The panel consumes one snapshot,
+// acknowledges and disposes that subscription, and toggles by revision through
+// the official service rather than writing the old Loader row API.
+const nativeRows = [
+  { id: 'mcp-gitnexus', name: 'gitnexus', state: 'on', raw: { transport: 'stdio' }, inherited: false },
+  { id: 'mcp-obsidian', name: 'obsidian', state: 'off', raw: { transport: 'streamable-http' }, inherited: false },
+  { id: 'mcp-broken', name: 'broken', state: 'failed', error: 'handshake failed', raw: { transport: 'stdio' }, inherited: false },
+  { id: 'mcp-opaque', name: 'opaque', state: 'on', inherited: false },
+];
+const nativeStreams = [];
+const nativeSignals = [];
+const connectorCalls = [];
+const bundleReadArgs = [];
+let nativeValue = { available: true, revision: 'revision-1', servers: nativeRows };
+function managedStream(signal) {
+  nativeSignals.push(signal);
+  assert.ok(signal instanceof AbortSignal, 'watch receives an abort signal');
+  const state = { accepted: 0, disposed: false };
+  const stream = {
+    [Symbol.asyncIterator]() { return this; },
+    next: async () => ({ done: false, value: { value: nativeValue, accept: () => { state.accepted++; } } }),
+    dispose: async () => { state.disposed = true; },
+  };
+  nativeStreams.push({ state });
+  return stream;
+}
+ctx.remote = {
+  pluginInventory: { list: async () => ({ ok: true, value: inventory }) },
+  skills: { list: async () => ({ ok: true, value: { skills: [] } }) },
+  $stream: (options) => options.open(new AbortController().signal),
+  connectors: {
+    watchServers: (signal) => managedStream(signal),
+    setServerEnabled: async (...args) => {
+      connectorCalls.push(args);
+      return { ok: true };
+    },
+  },
+  pluginManager: {
+    listPlugins: async () => { throw new Error('legacy plugin rows must not be read when native management is available'); },
+    listBundles: async (...args) => { bundleReadArgs.push(args); return { ok: true, value: bundles }; },
+    setPluginEnabled: async () => { throw new Error('native MCP toggles must not call setPluginEnabled'); },
+    setBundleEnabled: async () => ({ ok: true, value: { application: 'applied' } }),
+  },
+};
+ctx.sessions = {
+  using: async (sessionId, options, operation) => operation({ binding: { session: { getSnapshot: () => ({ openState: 'open' }) } } }),
+};
+
+const nativeSnapshot = await injected.load({ presetId: 'standard' });
+assert.equal(nativeSnapshot.errors.manager, undefined);
+assert.equal(nativeSnapshot.mcpRevision, 'revision-1');
+assert.deepEqual(nativeSnapshot.mcp.map((item) => item.title), ['gitnexus', 'obsidian', 'broken', 'opaque', 'mcp-github']);
+assert.deepEqual(nativeSnapshot.mcp.map((item) => item.enabled), [true, false, true, true, true]);
+assert.deepEqual(nativeSnapshot.mcp.slice(0, 4).map((item) => item.action), ['connector', 'connector', 'connector', 'connector']);
+assert.deepEqual(nativeSnapshot.mcp.map((item) => item.editable), [true, true, true, false, false]);
+assert.equal(nativeSnapshot.mcp[2].description, 'handshake failed');
+assert.equal(nativeSnapshot.mcp[2].state, 'failed');
+assert.equal(nativeSnapshot.mcp[3].reasonKey, 'readOnlyUnrecognized');
+assert.equal(nativeStreams.length, 1, 'one native stream opened per snapshot');
+assert.equal(nativeStreams[0].state.accepted, 1, 'stream item acknowledged');
+assert.equal(nativeStreams[0].state.disposed, true, 'temporary stream disposed');
+assert.equal(bundleReadArgs.length, 1);
+assert.deepEqual(bundleReadArgs[0], [{}], 'listBundles receives its required options argument');
+assert.equal(nativeSnapshot.bundles.length, 2, 'bundles still load in native mode');
+
+await injected.setMcpServerEnabled('mcp-obsidian', true, 'revision-1');
+assert.deepEqual(connectorCalls.at(-1), ['mcp-obsidian', true, 'revision-1']);
+await injected.setMcpServerEnabled('mcp-gitnexus', false, 'revision-1');
+assert.deepEqual(connectorCalls.at(-1), ['mcp-gitnexus', false, 'revision-1']);
+const beforeBadCalls = connectorCalls.length;
+await assert.rejects(() => injected.setMcpServerEnabled('mcp-obsidian', true), /revision is unavailable/);
+assert.equal(connectorCalls.length, beforeBadCalls, 'a toggle without a revision is not dispatched');
+ctx.remote.connectors.setServerEnabled = async (...args) => {
+  connectorCalls.push(args);
+  return { ok: false, error: { code: 'connectors/conflict', message: 'configuration changed' } };
+};
+await assert.rejects(
+  () => injected.setMcpServerEnabled('mcp-obsidian', true, 'revision-1'),
+  /connectors\/conflict: configuration changed/,
+);
+
+// The rendered switch must call the native setter with the row id, requested
+// state, and snapshot revision.
+ctx.remote.connectors.setServerEnabled = async (...args) => {
+  connectorCalls.push(args);
+  return { ok: true };
+};
+tree = render({ ...baseProps, setMcpServerEnabled: injected.setMcpServerEnabled }, true, nativeSnapshot, 'mcp');
+seen = [];
+walk(tree, (node) => seen.push(node));
+const nativeSwitches = seen.filter((node) => node.props?.role === 'switch');
+assert.equal(nativeSwitches.length, 5, 'one switch per native or preset MCP row');
+assert.equal(nativeSwitches.filter((node) => node.props.disabled).length, 2, 'unreadable and preset rows are not switchable');
+const obsidianSwitch = nativeSwitches.find((node) => String(node.props['aria-label']).includes('obsidian'));
+assert.ok(obsidianSwitch, 'native server switch is labelled with its server name');
+const beforeClickCalls = connectorCalls.length;
+obsidianSwitch.props.onClick();
+await new Promise((resolve) => setImmediate(resolve));
+assert.equal(connectorCalls.length, beforeClickCalls + 1);
+assert.deepEqual(connectorCalls.at(-1), ['mcp-obsidian', true, 'revision-1']);
+const opaqueSwitch = nativeSwitches.find((node) => String(node.props['aria-label']).includes('opaque'));
+opaqueSwitch.props.onClick();
+await new Promise((resolve) => setImmediate(resolve));
+assert.equal(connectorCalls.length, beforeClickCalls + 1, 'disabled native switch does not dispatch');
+
+// An unavailable native service degrades the MCP section without hiding
+// installed bundles, and its temporary subscription is still released.
+nativeValue = { available: false };
+const unavailableSnapshot = await injected.load({ presetId: 'standard' });
+assert.match(unavailableSnapshot.errors.manager, /MCP server management is unavailable/);
+assert.equal(unavailableSnapshot.bundles.length, 2);
+assert.equal(nativeStreams.at(-1).state.accepted, 1);
+assert.equal(nativeStreams.at(-1).state.disposed, true);
 
 // dispose the registered effects
 console.log('smoke ok:', {

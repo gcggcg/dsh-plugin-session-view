@@ -44,7 +44,7 @@
         "zh": "从会话标题栏查看当前会话的插件、MCP 服务与技能，可直接开关，并用红心按钮一键前往 GitHub 点 Star。"
       },
       "icon": "icons/dsh-plugin-session-view.svg",
-      "author": "gcggcg",
+      "author": "Estelle Ge",
       "homepage": "https://github.com/gcggcg/dsh-plugin-session-view#readme",
       "repository": {
         "url": "https://github.com/gcggcg/dsh-plugin-session-view"
@@ -66,14 +66,14 @@
       },
       "versions": [
         {
-          "version": "1.1.0",
-          "publishTimestamp": 1793455558,
+          "version": "1.2.0",
+          "publishTimestamp": 1797480246,
           "source": {
             "type": "npm",
             "registry": "https://registry.npmjs.org/"
           },
           "engines": {
-            "dsh": ">=0.2.1-rc.3 <0.3.0-0"
+            "dsh": ">=0.3.0-rc.3 <0.4.0-0"
           }
         }
       ]

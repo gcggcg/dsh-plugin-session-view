@@ -24,7 +24,7 @@ window.__ModuleLoader__.load({
       loading: '读取中…',
       error: '暂时无法读取插件信息',
       retry: '重试',
-      emptyMcp: '没有配置 MCP 服务。在 profile 的 cordis.patch.yml 里添加 @deepseek-ai/dsh-mcp-client 条目后会出现在这里。',
+      emptyMcp: '没有配置 MCP 服务。在 profile 的 cordis.patch.yml 里添加 MCP 服务器条目后会出现在这里。',
       emptySkills: '当前会话没有可用技能。',
       emptyBundles: '没有安装插件包。',
       emptyPlugins: '当前预设没有挂载插件。',
@@ -40,6 +40,7 @@ window.__ModuleLoader__.load({
       toggleUnavailable: '此环境不支持修改启停状态。',
       readOnlyManagement: '由 Harness 管理，不能在此修改',
       readOnlyUnaddressable: '由预设或安装层提供，不能在此修改',
+      readOnlyUnrecognized: '无法识别此服务器的配置，不能在此修改',
       readOnlyPreset: '由 Agent 预设提供，不能在此修改',
       manualOnly: '仅手动',
       preset: '预设 {name}',
@@ -66,7 +67,7 @@ window.__ModuleLoader__.load({
       loading: 'Reading…',
       error: 'Plugins are temporarily unavailable',
       retry: 'Retry',
-      emptyMcp: 'No MCP server is configured. Entries added to the profile cordis.patch.yml as @deepseek-ai/dsh-mcp-client appear here.',
+      emptyMcp: 'No MCP server is configured. MCP server entries added to the profile cordis.patch.yml appear here.',
       emptySkills: 'No skill is available in this session.',
       emptyBundles: 'No plugin bundle is installed.',
       emptyPlugins: 'This preset mounts no plugin.',
@@ -82,6 +83,7 @@ window.__ModuleLoader__.load({
       toggleUnavailable: 'This environment cannot change enablement.',
       readOnlyManagement: 'Managed by the Harness; cannot be changed here',
       readOnlyUnaddressable: 'Provided by a preset or installation layer; cannot be changed here',
+      readOnlyUnrecognized: 'This server configuration cannot be read; it cannot be changed here',
       readOnlyPreset: 'Provided by an agent preset; cannot be changed here',
       manualOnly: 'Manual only',
       preset: 'Preset {name}',
@@ -301,48 +303,131 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Read the profile-side rows the plugin manager can actually persist:
-     * MCP servers (togglable) and installed plugin bundles (togglable).
+     * Read DSH 0.3.x managed MCP servers from the official connectors service.
+     *
+     * `watchServers` is a stream, not a request/response call. Take its first
+     * snapshot and dispose the temporary subscription; a toggle writes through
+     * `setServerEnabled` with the revision from this snapshot. Returns
+     * `undefined` only when this runtime has no connectors service, so the
+     * legacy Loader inventory below can still serve older profiles.
+     */
+    async function readConnectorRows(ctx) {
+      const remote = ctx.remote;
+      let connectors;
+      let streamFactory;
+      try {
+        connectors = remote === undefined || remote === null ? undefined : remote.connectors;
+        streamFactory = remote === undefined || remote === null ? undefined : remote.$stream;
+      } catch {
+        return undefined;
+      }
+      if (connectors === undefined || typeof connectors.watchServers !== 'function' || typeof streamFactory !== 'function') return undefined;
+
+      const stream = streamFactory({
+        name: 'Session Plugin View: MCP servers',
+        open: (signal) => connectors.watchServers(signal),
+        ended: () => new Error('MCP server list stream ended'),
+      });
+      try {
+        for await (const item of stream) {
+          if (item === null || typeof item !== 'object' || item.value === null || typeof item.value !== 'object') {
+            throw new Error('MCP servers returned no snapshot');
+          }
+          const value = item.value;
+          if (typeof item.accept === 'function') item.accept();
+          if (value.available !== true) throw new Error('MCP server management is unavailable in this profile');
+          if (typeof value.revision !== 'string' || !Array.isArray(value.servers)) {
+            throw new Error('MCP servers returned an invalid snapshot');
+          }
+
+          const mcp = [];
+          for (const row of value.servers) {
+            if (row === null || typeof row !== 'object' || typeof row.id !== 'string' || row.id === '') continue;
+            if (mcp.length >= ROW_LIMIT) break;
+            const failed = row.state === 'failed';
+            const readable = row.raw !== undefined && row.raw !== null && typeof row.raw === 'object';
+            mcp.push({
+              key: `mcp#connector:${row.id}`,
+              name: row.id,
+              title: typeof row.name === 'string' && row.name !== '' ? row.name : row.id,
+              description: failed ? errorText(row.error) : undefined,
+              moduleName: '@deepseek-ai/dsh-mcp-manager/server',
+              entryId: row.id,
+              enabled: row.state === 'on' || failed,
+              editable: readable,
+              reasonKey: readable ? undefined : 'readOnlyUnrecognized',
+              action: 'connector',
+              state: failed ? 'failed' : row.state === 'on' ? 'on' : 'off',
+            });
+          }
+          return { mcp, revision: value.revision };
+        }
+        throw new Error('MCP server list stream ended without a snapshot');
+      } finally {
+        try {
+          const pending = typeof stream.dispose === 'function' ? stream.dispose() : undefined;
+          if (pending !== null && typeof pending === 'object' && typeof pending.then === 'function') await pending;
+        } catch {
+          // The snapshot (or the original read error) is authoritative.
+        }
+      }
+    }
+
+    /**
+     * Read the profile-side rows the plugin manager can persist: managed MCP
+     * servers and installed plugin bundles. The legacy Loader MCP projection is
+     * kept only for runtimes that predate the native managed server rows.
      */
     async function readManagerRows(ctx, resolveText) {
       const remote = ctx.remote;
       const manager = remote === undefined || remote === null ? undefined : remote.pluginManager;
-      if (manager === undefined || typeof manager.listPlugins !== 'function') throw new Error('pluginManager remote is unavailable');
+      if (manager === undefined || typeof manager.listBundles !== 'function') throw new Error('pluginManager remote is unavailable');
 
-      const pluginsResult = await manager.listPlugins();
-      if (pluginsResult === null || typeof pluginsResult !== 'object' || pluginsResult.ok !== true) {
-        const code = pluginsResult && pluginsResult.error ? pluginsResult.error.code : 'error';
-        throw new Error(`pluginManager/listPlugins failed: ${code}`);
-      }
-      const rows = Array.isArray(pluginsResult.value) ? pluginsResult.value : [];
-      const mcp = [];
-      for (const row of rows) {
-        if (row === null || typeof row !== 'object' || !isMcpRow(row.moduleName)) continue;
-        if (mcp.length >= ROW_LIMIT) break;
-        const reason = typeof row.readOnlyReason === 'string' ? row.readOnlyReason : undefined;
-        // `meta.title` on this package is a shared constant, so the configured
-        // patch id (the `include:` entry id) is the only per-server name here.
-        const title = cleanEntryId(row.entryId) || shortModule(row.moduleName) || String(row.moduleName ?? '');
-        mcp.push({
-          key: `mcp#${String(row.entryId ?? row.moduleName)}`,
-          name: typeof row.entryId === 'string' ? row.entryId : String(row.moduleName ?? ''),
-          title,
-          description: undefined,
-          moduleName: typeof row.moduleName === 'string' ? row.moduleName : '',
-          entryId: typeof row.entryId === 'string' ? row.entryId : '',
-          enabled: row.enabled === true,
-          editable: reason === undefined && typeof row.patchId === 'string',
-          reasonKey: readOnlyKey(reason),
-        });
+      let mcp = [];
+      let mcpRevision;
+      let mcpError;
+      try {
+        const native = await readConnectorRows(ctx);
+        if (native !== undefined) {
+          mcp = native.mcp;
+          mcpRevision = native.revision;
+        } else {
+          if (typeof manager.listPlugins !== 'function') throw new Error('pluginManager remote is unavailable');
+          const pluginsResult = await manager.listPlugins();
+          if (pluginsResult === null || typeof pluginsResult !== 'object' || pluginsResult.ok !== true) {
+            const code = pluginsResult && pluginsResult.error ? pluginsResult.error.code : 'error';
+            throw new Error(`pluginManager/listPlugins failed: ${code}`);
+          }
+          const rows = Array.isArray(pluginsResult.value) ? pluginsResult.value : [];
+          for (const row of rows) {
+            if (row === null || typeof row !== 'object' || !isMcpRow(row.moduleName)) continue;
+            if (mcp.length >= ROW_LIMIT) break;
+            const reason = typeof row.readOnlyReason === 'string' ? row.readOnlyReason : undefined;
+            const title = cleanEntryId(row.entryId) || shortModule(row.moduleName) || String(row.moduleName ?? '');
+            mcp.push({
+              key: `mcp#${String(row.entryId ?? row.moduleName)}`,
+              name: typeof row.entryId === 'string' ? row.entryId : String(row.moduleName ?? ''),
+              title,
+              description: undefined,
+              moduleName: typeof row.moduleName === 'string' ? row.moduleName : '',
+              entryId: typeof row.entryId === 'string' ? row.entryId : '',
+              enabled: row.enabled === true,
+              editable: reason === undefined && typeof row.patchId === 'string',
+              reasonKey: readOnlyKey(reason),
+            });
+          }
+        }
+      } catch (error) {
+        mcpError = errorText(error);
       }
 
       let bundles = [];
       let bundlesError;
       try {
-        if (typeof manager.listBundles !== 'function') throw new Error('pluginManager/listBundles is unavailable');
-        const bundlesResult = await manager.listBundles();
+        const bundlesResult = await manager.listBundles({});
         if (bundlesResult === null || typeof bundlesResult !== 'object' || bundlesResult.ok !== true) {
-          throw new Error('pluginManager/listBundles failed');
+          const code = bundlesResult && bundlesResult.error ? bundlesResult.error.code : 'error';
+          throw new Error(`pluginManager/listBundles failed: ${code}`);
         }
         const list = Array.isArray(bundlesResult.value) ? bundlesResult.value : [];
         bundles = list
@@ -367,7 +452,7 @@ window.__ModuleLoader__.load({
         bundlesError = errorText(error);
       }
 
-      return { mcp, bundles, bundlesError };
+      return { mcp, mcpRevision, mcpError, bundles, bundlesError };
     }
 
     /** Read the current session's skill catalog; any transport or state failure yields no skills. */
@@ -416,6 +501,7 @@ window.__ModuleLoader__.load({
       let manager = { mcp: [], bundles: [] };
       try {
         manager = await readManagerRows(ctx, resolveText);
+        if (manager.mcpError !== undefined) errors.manager = manager.mcpError;
         if (manager.bundlesError !== undefined) errors.bundles = manager.bundlesError;
       } catch (error) {
         errors.manager = errorText(error);
@@ -444,6 +530,7 @@ window.__ModuleLoader__.load({
         presetIsDefault: inventory.presetIsDefault,
         plugins: inventory.plugins,
         mcp,
+        mcpRevision: manager.mcpRevision,
         skills,
         bundles: manager.bundles,
         errors,
@@ -643,7 +730,7 @@ window.__ModuleLoader__.load({
     function McpRow({ item, t, onToggle }) {
       const reason = item.reasonKey === undefined ? undefined : t(item.reasonKey);
       return h('div', { className: 'spv-row' }, [
-        h('span', { key: 'dot', className: 'spv-dot', 'data-tone': item.enabled ? 'on' : undefined }),
+        h('span', { key: 'dot', className: 'spv-dot', 'data-tone': item.state === 'failed' ? 'error' : item.enabled ? 'on' : undefined }),
         h('span', { key: 'main', className: 'spv-rowMain' }, [
           h('span', { key: 'name', className: 'spv-rowName', title: item.moduleName }, item.title),
           item.description === '' ? null : h('span', { key: 'sub', className: 'spv-rowSub', title: item.description }, item.description),
@@ -656,7 +743,7 @@ window.__ModuleLoader__.load({
             disabled: !item.editable,
             label: `${t(item.enabled ? 'disable' : 'enable')}: ${item.title}`,
             title: item.editable ? (item.enabled ? t('disable') : t('enable')) : reason,
-            onChange: (next) => onToggle('plugin', item, next),
+            onChange: (next) => onToggle(item.action === 'connector' ? 'connector' : 'plugin', item, next),
           }),
         ),
       ]);
@@ -914,7 +1001,7 @@ window.__ModuleLoader__.load({
       const activeTab = tabs.some((entry) => entry.id === tab) ? tab : 'mcp';
 
       const onToggle = (kind, item, enabled) => {
-        const action = kind === 'bundle' ? props.setBundleEnabled : props.setPluginEnabled;
+        const action = kind === 'bundle' ? props.setBundleEnabled : kind === 'connector' ? props.setMcpServerEnabled : props.setPluginEnabled;
         if (typeof action !== 'function') {
           setNotice({ tone: 'error', text: t('toggleUnavailable') });
           return;
@@ -923,7 +1010,7 @@ window.__ModuleLoader__.load({
         setBusy(item.key);
         setNotice(undefined);
         Promise.resolve()
-          .then(() => action(target, enabled))
+          .then(() => (kind === 'connector' ? action(target, enabled, snapshot.mcpRevision) : action(target, enabled)))
           .then((change) => {
             const application = change !== null && typeof change === 'object' ? change.application : undefined;
             if (application === 'restart-required') setNotice({ tone: 'warn', text: t('restartRequired') });
@@ -1034,7 +1121,7 @@ window.__ModuleLoader__.load({
      * names it in `inject`, and an undeclared read throws
      * `cannot get property "<name>" without inject`.
      */
-    const inject = ['slots', 'locale', 'remote', 'remote.pluginInventory', 'remote.skills', 'remote.pluginManager', 'sessions'];
+    const inject = ['slots', 'locale', 'remote', 'remote.pluginInventory', 'remote.skills', 'remote.pluginManager', 'remote.connectors', 'sessions'];
 
     /**
      * Client plugin body: register dictionaries, the panel stylesheet, and the
@@ -1094,6 +1181,17 @@ window.__ModuleLoader__.load({
 
       const setBundleEnabled = async (name, enabled) => unwrapChange(await ctx.remote.pluginManager.setBundleEnabled(name, enabled));
 
+      const setMcpServerEnabled = async (id, enabled, revision) => {
+        if (typeof revision !== 'string' || revision === '') throw new Error('MCP server revision is unavailable');
+        const result = await ctx.remote.connectors.setServerEnabled(id, enabled, revision);
+        if (result === null || typeof result !== 'object' || result.ok !== true) {
+          const code = result && result.error && typeof result.error.code === 'string' ? result.error.code : 'error';
+          const message = result && result.error && typeof result.error.message === 'string' ? result.error.message : 'unknown failure';
+          throw new Error(`${code}: ${message}`);
+        }
+        return undefined;
+      };
+
       ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
         name: 'conversation.session.header.utilities',
         id: 'session-plugin-view',
@@ -1109,6 +1207,7 @@ window.__ModuleLoader__.load({
           ),
           setPluginEnabled,
           setBundleEnabled,
+          setMcpServerEnabled,
         }),
       }, SessionPluginView));
     }

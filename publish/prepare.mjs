@@ -18,7 +18,7 @@
 //   --timestamp 1793072838       market publishTimestamp (default: npm time of
 //                                --version when reachable, else now in seconds)
 //   --all-versions               list every published npm version in the index
-//   --dsh-range ">=0.2.1-rc.3 <0.3.0-0"
+//   --dsh-range ">=0.3.0-rc.3 <0.4.0-0"
 //   --dry-run                    build and validate without querying npm
 //
 // The script is dependency-free and only reads the plugin sources next to it.
@@ -32,7 +32,7 @@ const DIST = join(HERE, 'dist');
 const NPM_DIR = join(DIST, 'npm');
 const MARKET_DIR = join(DIST, 'market');
 
-const DEFAULT_DSH_RANGE = '>=0.2.1-rc.3 <0.3.0-0';
+const DEFAULT_DSH_RANGE = '>=0.3.0-rc.3 <0.4.0-0';
 const DEFAULT_NAME = 'dsh-plugin-session-view';
 
 function parseArgs(argv) {

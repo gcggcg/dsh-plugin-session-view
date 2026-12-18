@@ -14,7 +14,10 @@ const source = fs.readFileSync(CLIENT, 'utf8');
 
 let captured;
 const sandbox = {
-  window: { __ModuleLoader__: { load: (row) => { captured = row; } } },
+  window: {
+    __ModuleLoader__: { load: (row) => { captured = row; } },
+    __DSH_BOOT__: { release: { version: '0.3.0-rc.3' } },
+  },
   console,
 };
 sandbox.globalThis = sandbox;
@@ -177,6 +180,20 @@ const bundles = [
   { name: 'dsh-plugin-whale-pet', enabled: true, installed: true, availability: 'profile', version: '0.2.9', rows: [{ rowId: 'whale' }], meta: { title: 'Whale Pet', description: 'Desktop pet' } },
   { name: '@xbzbing/dsh-git-panel', enabled: false, installed: true, availability: 'profile', version: '1.9.3', rows: [{ rowId: 'git' }], meta: {} },
   { name: '@deepseek-ai/dsh-base', enabled: true, installed: false, availability: 'installation', rows: [], readOnlyReason: 'management-required' },
+  {
+    name: '@deepseek-ai/dsh-dingtalk',
+    official: true,
+    enabled: true,
+    installed: true,
+    availability: 'profile',
+    version: '0.3.0-rc.3',
+    rows: [{ rowId: 'dingtalk' }],
+    meta: {
+      title: { 'zh-CN': '钉钉', en: 'DingTalk' },
+      description: { 'zh-CN': '在对话中使用钉钉的日程、待办与消息。', en: 'Use DingTalk in conversations.' },
+      icon: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+    },
+  },
 ];
 
 let skillsCalls = 0;
@@ -204,6 +221,10 @@ ctx.remote = {
       toggleCalls.push(['bundle', name, enabled]);
       return { ok: true, value: { stage: 'enable', target: name, enabled, changed: true, application: 'applied' } };
     },
+    installBundle: async (spec, options) => {
+      toggleCalls.push(['install', spec, options]);
+      return { ok: true, value: { stage: 'install', target: spec, enabled: true, changed: true, application: 'applied' } };
+    },
   },
 };
 let usedRetain = 0;
@@ -220,6 +241,7 @@ assert.equal(typeof injected.load, 'function');
 assert.equal(typeof injected.resolveText, 'function');
 assert.equal(typeof injected.setPluginEnabled, 'function');
 assert.equal(typeof injected.setBundleEnabled, 'function');
+assert.equal(typeof injected.installBundle, 'function');
 assert.equal(typeof injected.setMcpServerEnabled, 'function');
 
 let snapshot = await injected.load({ presetId: 'standard' });
@@ -240,10 +262,48 @@ assert.deepEqual(snapshot.mcp.map((item) => item.editable), [true, false]);
 assert.equal(snapshot.mcp[1].reasonKey, 'readOnlyManagement');
 
 // Bundles: only installed bundles are listed, and only installed profile bundles toggle.
-assert.deepEqual(snapshot.bundles.map((item) => item.name), ['dsh-plugin-whale-pet', '@xbzbing/dsh-git-panel']);
-assert.deepEqual(snapshot.bundles.map((item) => item.enabled), [true, false]);
-assert.deepEqual(snapshot.bundles.map((item) => item.editable), [true, true]);
-assert.deepEqual(snapshot.bundles.map((item) => item.rowCount), [1, 1]);
+assert.deepEqual(snapshot.bundles.map((item) => item.name), ['dsh-plugin-whale-pet', '@xbzbing/dsh-git-panel', '@deepseek-ai/dsh-dingtalk']);
+assert.deepEqual(snapshot.bundles.map((item) => item.enabled), [true, false, true]);
+assert.deepEqual(snapshot.bundles.map((item) => item.editable), [true, true, true]);
+assert.deepEqual(snapshot.bundles.map((item) => item.rowCount), [1, 1, 1]);
+
+// Official connectors are connector bundles. Installed ones come from
+// listBundles; missing ones come from the local official catalog because
+// listBundles does not offer them. Both keep the Connectors tab order and
+// never appear as MCP server rows.
+assert.deepEqual(
+  snapshot.connectors.map((item) => item.name),
+  [
+    '@deepseek-ai/dsh-feishu',
+    '@deepseek-ai/dsh-wecom',
+    '@deepseek-ai/dsh-dingtalk',
+    '@deepseek-ai/dsh-tencent-meeting',
+    '@deepseek-ai/dsh-notion',
+    '@deepseek-ai/dsh-tencent-docs',
+    '@deepseek-ai/dsh-linear',
+  ],
+);
+assert.deepEqual(snapshot.connectors.map((item) => item.title), ['飞书', '企业微信', '钉钉', '腾讯会议', 'Notion', '腾讯文档', 'Linear']);
+assert.deepEqual(snapshot.connectors.map((item) => item.installed), [false, false, true, false, false, false, false]);
+assert.deepEqual(snapshot.connectors.map((item) => item.enabled), [false, false, true, false, false, false, false]);
+assert.deepEqual(snapshot.connectors.map((item) => item.editable), [false, false, true, false, false, false, false]);
+assert.deepEqual(snapshot.connectors.map((item) => item.installable), [true, true, false, true, true, true, true]);
+assert.equal(snapshot.connectors[2].installSpec, undefined, 'an installed connector exposes no install target');
+assert.equal(snapshot.connectors[0].installSpec, '@deepseek-ai/dsh-feishu@0.3.0-rc.3', 'the boot release builds a missing connector install spec');
+assert.equal(snapshot.connectors[4].installSpec, '@deepseek-ai/dsh-notion@0.3.0-rc.3');
+assert.equal(snapshot.connectors[2].icon, 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=');
+assert.equal(snapshot.connectors[0].icon, undefined, 'a missing connector has no package metadata icon');
+assert.ok(snapshot.mcp.every((item) => !String(item.key).startsWith('connector#')), 'connectors are not part of the MCP server rows');
+
+// Without a boot release label and without a bundle install target, a missing
+// connector stays visible but its Install action is withheld.
+const savedBoot = sandbox.window.__DSH_BOOT__;
+delete sandbox.window.__DSH_BOOT__;
+snapshot = await injected.load({ presetId: 'standard' });
+assert.equal(snapshot.connectors.length, 7);
+assert.ok(snapshot.connectors.every((item) => item.installable === false), 'no release label means no install spec');
+sandbox.window.__DSH_BOOT__ = savedBoot;
+snapshot = await injected.load({ presetId: 'standard' });
 
 // Toggle actions forward the exact ids the Host expects.
 const applied = await injected.setPluginEnabled('include:mcp-web', true);
@@ -251,6 +311,9 @@ assert.equal(applied.application, 'applied');
 assert.deepEqual(toggleCalls.at(-1), ['plugin', 'include:mcp-web', true]);
 await injected.setBundleEnabled('dsh-plugin-whale-pet', false);
 assert.deepEqual(toggleCalls.at(-1), ['bundle', 'dsh-plugin-whale-pet', false]);
+const installedConnector = await injected.installBundle('@deepseek-ai/dsh-notion@0.3.0-rc.3');
+assert.equal(installedConnector.application, 'applied');
+assert.deepEqual(toggleCalls.at(-1), ['install', '@deepseek-ai/dsh-notion@0.3.0-rc.3', { enabled: true }]);
 
 // In-band business failures become rejections carrying the error code.
 ctx.remote.pluginManager.setPluginEnabled = async () => ({
@@ -258,6 +321,11 @@ ctx.remote.pluginManager.setPluginEnabled = async () => ({
   value: { stage: 'enable', target: 'include:mcp-web', enabled: true, changed: false, application: 'failed', error: { code: 'management-required' } },
 });
 await assert.rejects(() => injected.setPluginEnabled('include:mcp-web', true), /management-required/);
+ctx.remote.pluginManager.installBundle = async () => ({
+  ok: true,
+  value: { stage: 'install', target: 'x', changed: false, application: 'failed', error: { code: 'stop-profile' } },
+});
+await assert.rejects(() => injected.installBundle('x'), /stop-profile/);
 
 // A failing manager read degrades the panel instead of rejecting.
 ctx.remote.pluginManager = {
@@ -295,7 +363,14 @@ ctx.remote = {
     listPlugins: async () => ({ ok: true, value: pluginRows }),
     listBundles: async () => ({ ok: true, value: bundles }),
     setPluginEnabled: async (entryId, enabled) => ({ ok: true, value: { stage: 'enable', target: entryId, enabled, changed: true, application: 'applied' } }),
-    setBundleEnabled: async (name, enabled) => ({ ok: true, value: { stage: 'enable', target: name, enabled, changed: true, application: 'applied' } }),
+    setBundleEnabled: async (name, enabled) => {
+      toggleCalls.push(['bundle', name, enabled]);
+      return { ok: true, value: { stage: 'enable', target: name, enabled, changed: true, application: 'applied' } };
+    },
+    installBundle: async (spec, options) => {
+      toggleCalls.push(['install', spec, options]);
+      return { ok: true, value: { stage: 'install', target: spec, enabled: true, changed: true, application: 'applied' } };
+    },
   },
 };
 ctx.sessions = {
@@ -308,6 +383,7 @@ const baseProps = {
   load: async () => snapshot,
   setPluginEnabled: injected.setPluginEnabled,
   setBundleEnabled: injected.setBundleEnabled,
+  installBundle: injected.installBundle,
   t: (key, params) => (params === undefined ? `[${key}]` : `[${key}:${JSON.stringify(params)}]`),
 };
 
@@ -357,14 +433,36 @@ assert.equal(starLink.props.href, 'https://github.com/gcggcg/dsh-plugin-session-
 assert.equal(starLink.props.target, '_blank', 'star link opens the repository in a new tab');
 assert.ok(String(starLink.props.rel).includes('noopener'), 'star link sets rel=noopener');
 assert.ok(seen.some((node) => node.props?.role === 'switch'), 'MCP switch renders');
-assert.equal(seen.filter((node) => node.props?.role === 'switch').length, 2, 'one switch per MCP row');
+let mcpSwitches = seen.filter((node) => node.props?.role === 'switch');
+assert.equal(mcpSwitches.length, 3, 'one switch per custom MCP row and installed official connector');
+assert.equal(seen.filter((node) => node.props?.className === 'spv-connectorIcon').length, 1, 'an installed connector renders its package metadata icon');
+for (const title of ['飞书', '企业微信', '钉钉', '腾讯会议', 'Notion', '腾讯文档', 'Linear']) {
+  assert.ok(seen.some((node) => Array.isArray(node.children) && node.children.includes(title)), `official connector ${title} renders`);
+}
+const installButtons = seen.filter((node) => node.type === 'button' && node.props?.className === 'spv-button');
+assert.equal(installButtons.length, 6, 'one install button per missing official connector');
+assert.equal(installButtons.filter((node) => node.props.disabled).length, 0, 'every missing connector is installable while the boot release is known');
+const notionInstall = installButtons.find((node) => node.props['data-connector'] === '@deepseek-ai/dsh-notion');
+assert.ok(notionInstall && notionInstall.children.includes('[install]'), 'the missing Notion row shows Install');
+
+const installCallsBefore = toggleCalls.filter((entry) => entry[0] === 'install').length;
+notionInstall.props.onClick();
+await new Promise((resolve) => setImmediate(resolve));
+assert.equal(toggleCalls.filter((entry) => entry[0] === 'install').length, installCallsBefore + 1, 'Install calls installBundle');
+assert.deepEqual(toggleCalls.at(-1), ['install', '@deepseek-ai/dsh-notion@0.3.0-rc.3', { enabled: true }]);
+
+const dingtalkSwitch = seen.find((node) => node.props?.role === 'switch' && String(node.props['aria-label']).includes('钉钉'));
+assert.ok(dingtalkSwitch, 'the installed official connector has its switch');
+dingtalkSwitch.props.onClick();
+await new Promise((resolve) => setImmediate(resolve));
+assert.deepEqual(toggleCalls.at(-1), ['bundle', '@deepseek-ai/dsh-dingtalk', false], 'official connector switch toggles its bundle');
 
 // plugins tab shows installed bundles and session plugins
 tree = render({ ...baseProps }, true, readySnapshot, 'plugins');
 seen = [];
 walk(tree, (node) => seen.push(node));
 let pluginSwitches = seen.filter((node) => node.props?.role === 'switch');
-assert.equal(pluginSwitches.length, 2, 'one switch per installed bundle');
+assert.equal(pluginSwitches.length, 3, 'one switch per installed bundle');
 assert.ok(seen.some((node) => typeof node.props?.className === 'string' && node.props.className.includes('spv-tag')), 'session plugin state tag renders');
 
 // skills tab renders skill rows without switches
@@ -439,7 +537,14 @@ ctx.remote = {
     listPlugins: async () => { throw new Error('legacy plugin rows must not be read when native management is available'); },
     listBundles: async (...args) => { bundleReadArgs.push(args); return { ok: true, value: bundles }; },
     setPluginEnabled: async () => { throw new Error('native MCP toggles must not call setPluginEnabled'); },
-    setBundleEnabled: async () => ({ ok: true, value: { application: 'applied' } }),
+    setBundleEnabled: async (name, enabled) => {
+      toggleCalls.push(['bundle', name, enabled]);
+      return { ok: true, value: { application: 'applied' } };
+    },
+    installBundle: async (spec, options) => {
+      toggleCalls.push(['install', spec, options]);
+      return { ok: true, value: { stage: 'install', target: spec, enabled: true, changed: true, application: 'applied' } };
+    },
   },
 };
 ctx.sessions = {
@@ -461,7 +566,8 @@ assert.equal(nativeStreams[0].state.accepted, 1, 'stream item acknowledged');
 assert.equal(nativeStreams[0].state.disposed, true, 'temporary stream disposed');
 assert.equal(bundleReadArgs.length, 1);
 assert.deepEqual(bundleReadArgs[0], [{}], 'listBundles receives its required options argument');
-assert.equal(nativeSnapshot.bundles.length, 2, 'bundles still load in native mode');
+assert.equal(nativeSnapshot.bundles.length, 3, 'bundles still load in native mode');
+assert.equal(nativeSnapshot.connectors.length, 7, 'official connectors still load in native mode');
 
 await injected.setMcpServerEnabled('mcp-obsidian', true, 'revision-1');
 assert.deepEqual(connectorCalls.at(-1), ['mcp-obsidian', true, 'revision-1']);
@@ -489,7 +595,7 @@ tree = render({ ...baseProps, setMcpServerEnabled: injected.setMcpServerEnabled 
 seen = [];
 walk(tree, (node) => seen.push(node));
 const nativeSwitches = seen.filter((node) => node.props?.role === 'switch');
-assert.equal(nativeSwitches.length, 5, 'one switch per native or preset MCP row');
+assert.equal(nativeSwitches.length, 6, 'one switch per native/preset MCP row and installed official connector');
 assert.equal(nativeSwitches.filter((node) => node.props.disabled).length, 2, 'unreadable and preset rows are not switchable');
 const obsidianSwitch = nativeSwitches.find((node) => String(node.props['aria-label']).includes('obsidian'));
 assert.ok(obsidianSwitch, 'native server switch is labelled with its server name');
@@ -508,7 +614,8 @@ assert.equal(connectorCalls.length, beforeClickCalls + 1, 'disabled native switc
 nativeValue = { available: false };
 const unavailableSnapshot = await injected.load({ presetId: 'standard' });
 assert.match(unavailableSnapshot.errors.manager, /MCP server management is unavailable/);
-assert.equal(unavailableSnapshot.bundles.length, 2);
+assert.equal(unavailableSnapshot.bundles.length, 3);
+assert.equal(unavailableSnapshot.connectors.length, 7);
 assert.equal(nativeStreams.at(-1).state.accepted, 1);
 assert.equal(nativeStreams.at(-1).state.disposed, true);
 

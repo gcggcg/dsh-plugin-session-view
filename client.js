@@ -17,6 +17,12 @@ window.__ModuleLoader__.load({
       tabMcp: 'MCP',
       tabSkills: '技能',
       tabPlugins: '插件',
+      groupConnectors: '官方连接器',
+      groupMcp: '自定义 MCP 服务',
+      install: '安装',
+      installing: '安装中…',
+      installFailed: '安装失败：{message}',
+      installUnavailable: '当前环境无法安装此官方连接器',
       starTip: '喜欢这个插件？在 GitHub 上点个 Star 支持作者',
       starAction: 'Star',
       starCount: 'GitHub Star 数 {count}',
@@ -24,13 +30,12 @@ window.__ModuleLoader__.load({
       loading: '读取中…',
       error: '暂时无法读取插件信息',
       retry: '重试',
-      emptyMcp: '没有配置 MCP 服务。在 profile 的 cordis.patch.yml 里添加 MCP 服务器条目后会出现在这里。',
+      emptyMcp: '没有配置自定义 MCP 服务。在 profile 的 cordis.patch.yml 里添加 MCP 服务器条目后会出现在这里。',
       emptySkills: '当前会话没有可用技能。',
       emptyBundles: '没有安装插件包。',
       emptyPlugins: '当前预设没有挂载插件。',
       groupBundles: '已安装插件包',
       groupSession: '当前会话插件',
-      groupMcp: 'MCP 服务',
       groupSkills: '会话技能',
       enable: '启用',
       disable: '停用',
@@ -60,6 +65,12 @@ window.__ModuleLoader__.load({
       tabMcp: 'MCP',
       tabSkills: 'Skills',
       tabPlugins: 'Plugins',
+      groupConnectors: 'Official connectors',
+      groupMcp: 'Custom MCP servers',
+      install: 'Install',
+      installing: 'Installing…',
+      installFailed: 'Install failed: {message}',
+      installUnavailable: 'This environment cannot install this official connector',
       starTip: 'Like this plugin? Star it on GitHub to support the author',
       starAction: 'Star',
       starCount: 'GitHub stars: {count}',
@@ -67,13 +78,12 @@ window.__ModuleLoader__.load({
       loading: 'Reading…',
       error: 'Plugins are temporarily unavailable',
       retry: 'Retry',
-      emptyMcp: 'No MCP server is configured. MCP server entries added to the profile cordis.patch.yml appear here.',
+      emptyMcp: 'No custom MCP server is configured. MCP server entries added to the profile cordis.patch.yml appear here.',
       emptySkills: 'No skill is available in this session.',
       emptyBundles: 'No plugin bundle is installed.',
       emptyPlugins: 'This preset mounts no plugin.',
       groupBundles: 'Installed bundles',
       groupSession: 'Session plugins',
-      groupMcp: 'MCP servers',
       groupSkills: 'Session skills',
       enable: 'Enable',
       disable: 'Disable',
@@ -134,6 +144,8 @@ window.__ModuleLoader__.load({
       '.spv-dot[data-tone="on"]{background:var(--dsw-alias-state-success-primary)}',
       '.spv-dot[data-tone="warn"]{background:var(--dsw-alias-state-warn-primary)}',
       '.spv-dot[data-tone="error"]{background:var(--dsw-alias-state-error-primary)}',
+      '.spv-connectorIcon{display:inline-flex;flex:none;align-items:center;justify-content:center;width:20px;height:20px;overflow:hidden;border-radius:5px}',
+      '.spv-connectorIcon img{display:block;width:20px;height:20px;object-fit:contain}',
       '.spv-rowMain{display:flex;flex:1 1 auto;flex-direction:column;gap:1px;min-width:0}',
       '.spv-rowName{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;line-height:18px;color:var(--dsw-alias-label-primary)}',
       '.spv-rowSub{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}',
@@ -164,6 +176,81 @@ window.__ModuleLoader__.load({
 
     /** Maximum rows the panel keeps rendering for one section before it truncates. */
     const ROW_LIMIT = 200;
+
+    /**
+     * Official DSH connectors, in the order the Connectors tab shows them.
+     *
+     * They are plugin bundles, not MCP server rows: their tools are native
+     * contributions and `connectors.watchServers` never lists them. Installed
+     * ones arrive through `pluginManager.listBundles` (with their package
+     * metadata); missing ones are not part of `listBundles` at all, so their
+     * copy and package names are kept here to offer the same Install action.
+     */
+    const OFFICIAL_CONNECTORS = [
+      {
+        packageName: '@deepseek-ai/dsh-feishu',
+        title: { 'zh-CN': '飞书', zh: '飞书', en: 'Feishu' },
+        description: {
+          'zh-CN': '在对话中使用飞书文档、消息及其他已授权的功能。',
+          zh: '在对话中使用飞书文档、消息及其他已授权的功能。',
+          en: 'Use Feishu documents, messages, and other authorized features in conversations.',
+        },
+      },
+      {
+        packageName: '@deepseek-ai/dsh-wecom',
+        title: { 'zh-CN': '企业微信', zh: '企业微信', en: 'WeCom' },
+        description: {
+          'zh-CN': '在对话中使用企业微信的文档、日程、会议、待办和消息。',
+          zh: '在对话中使用企业微信的文档、日程、会议、待办和消息。',
+          en: 'Use WeCom docs, calendar, meetings, to-dos, and messages in conversations.',
+        },
+      },
+      {
+        packageName: '@deepseek-ai/dsh-dingtalk',
+        title: { 'zh-CN': '钉钉', zh: '钉钉', en: 'DingTalk' },
+        description: {
+          'zh-CN': '在对话中使用钉钉的日程、待办、文档、AI 表格、群聊和通讯录。',
+          zh: '在对话中使用钉钉的日程、待办、文档、AI 表格、群聊和通讯录。',
+          en: 'Use DingTalk calendar, to-dos, docs, AI tables, group chats, and contacts in conversations.',
+        },
+      },
+      {
+        packageName: '@deepseek-ai/dsh-tencent-meeting',
+        title: { 'zh-CN': '腾讯会议', zh: '腾讯会议', en: 'Tencent Meeting' },
+        description: {
+          'zh-CN': '在对话中使用腾讯会议的会议、录制、纪要和会议报告。',
+          zh: '在对话中使用腾讯会议的会议、录制、纪要和会议报告。',
+          en: 'Use Tencent Meeting meetings, recordings, minutes, and meeting reports in conversations.',
+        },
+      },
+      {
+        packageName: '@deepseek-ai/dsh-notion',
+        title: { 'zh-CN': 'Notion', zh: 'Notion', en: 'Notion' },
+        description: {
+          'zh-CN': '在对话中使用 Notion 页面、数据库及其他已授权的内容。',
+          zh: '在对话中使用 Notion 页面、数据库及其他已授权的内容。',
+          en: 'Use Notion pages, databases, and other authorized content in conversations.',
+        },
+      },
+      {
+        packageName: '@deepseek-ai/dsh-tencent-docs',
+        title: { 'zh-CN': '腾讯文档', zh: '腾讯文档', en: 'Tencent Docs' },
+        description: {
+          'zh-CN': '在对话中使用你有权限的腾讯文档内容。',
+          zh: '在对话中使用你有权限的腾讯文档内容。',
+          en: 'Use the Tencent Docs content you can access in conversations.',
+        },
+      },
+      {
+        packageName: '@deepseek-ai/dsh-linear',
+        title: { 'zh-CN': 'Linear', zh: 'Linear', en: 'Linear' },
+        description: {
+          'zh-CN': '在对话中使用 Linear 的议题、项目与评论。',
+          zh: '在对话中使用 Linear 的议题、项目与评论。',
+          en: 'Use Linear issues, projects, and comments in conversations.',
+        },
+      },
+    ];
 
     /** Public repository users land on when they star the plugin from the panel. */
     const REPO_URL = 'https://github.com/gcggcg/dsh-plugin-session-view';
@@ -374,10 +461,24 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Running DSH release label from the web boot graph, when the page exposes it. */
+    function dshReleaseVersion() {
+      try {
+        const scope = typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : undefined;
+        const boot = scope === undefined ? undefined : scope.__DSH_BOOT__;
+        const release = boot !== null && typeof boot === 'object' ? boot.release : undefined;
+        const version = release !== null && typeof release === 'object' ? release.version : undefined;
+        return typeof version === 'string' && version !== '' ? version : undefined;
+      } catch {
+        return undefined;
+      }
+    }
+
     /**
      * Read the profile-side rows the plugin manager can persist: managed MCP
-     * servers and installed plugin bundles. The legacy Loader MCP projection is
-     * kept only for runtimes that predate the native managed server rows.
+     * servers, installed plugin bundles and the official connector catalog.
+     * The legacy Loader MCP projection is kept only for runtimes that predate
+     * the native managed server rows.
      */
     async function readManagerRows(ctx, resolveText) {
       const remote = ctx.remote;
@@ -423,6 +524,7 @@ window.__ModuleLoader__.load({
       }
 
       let bundles = [];
+      let connectors = [];
       let bundlesError;
       try {
         const bundlesResult = await manager.listBundles({});
@@ -449,11 +551,41 @@ window.__ModuleLoader__.load({
               rowCount,
             };
           });
+
+        // Installed official connectors arrive through listBundles as normal
+        // bundles. Missing ones are not listed there at all; their catalog copy
+        // is local and the running release label builds their install spec.
+        const releaseVersion = dshReleaseVersion();
+        for (const definition of OFFICIAL_CONNECTORS) {
+          const packageName = definition.packageName;
+          const bundle = list.find((candidate) => candidate !== null && typeof candidate === 'object' && candidate.name === packageName);
+          const reason = bundle !== undefined && typeof bundle.readOnlyReason === 'string' ? bundle.readOnlyReason : undefined;
+          const meta = bundle !== undefined && bundle.meta !== null && typeof bundle.meta === 'object' ? bundle.meta : {};
+          const installed = bundle !== undefined && bundle.installed === true;
+          const installTarget = bundle !== undefined && bundle.installTarget !== null && typeof bundle.installTarget === 'object' ? bundle.installTarget : undefined;
+          const listedSpec = installTarget !== undefined && typeof installTarget.spec === 'string' && installTarget.spec !== '' ? installTarget.spec : undefined;
+          const installSpec = installed ? undefined : listedSpec !== undefined ? listedSpec : releaseVersion === undefined ? undefined : `${packageName}@${releaseVersion}`;
+          connectors.push({
+            key: `connector#${packageName}`,
+            name: packageName,
+            title: textOf(meta.title, resolveText) || textOf(definition.title, resolveText) || shortModule(packageName) || packageName,
+            description: textOf(meta.description, resolveText) || textOf(definition.description, resolveText) || (bundle !== undefined && typeof bundle.description === 'string' ? bundle.description : ''),
+            icon: typeof meta.icon === 'string' && meta.icon !== '' ? meta.icon : undefined,
+            installed,
+            enabled: bundle !== undefined && bundle.enabled === true,
+            editable: installed && reason === undefined,
+            reasonKey: reason === undefined ? undefined : readOnlyKey(reason),
+            installSpec,
+            installable: !installed && installSpec !== undefined,
+          });
+        }
       } catch (error) {
         bundlesError = errorText(error);
+        bundles = [];
+        connectors = [];
       }
 
-      return { mcp, mcpRevision, mcpError, bundles, bundlesError };
+      return { mcp, mcpRevision, mcpError, bundles, bundlesError, connectors };
     }
 
     /** Read the current session's skill catalog; any transport or state failure yields no skills. */
@@ -499,7 +631,7 @@ window.__ModuleLoader__.load({
         errors.inventory = errorText(error);
       }
 
-      let manager = { mcp: [], bundles: [] };
+      let manager = { mcp: [], bundles: [], connectors: [] };
       try {
         manager = await readManagerRows(ctx, resolveText);
         if (manager.mcpError !== undefined) errors.manager = manager.mcpError;
@@ -534,6 +666,7 @@ window.__ModuleLoader__.load({
         mcpRevision: manager.mcpRevision,
         skills,
         bundles: manager.bundles,
+        connectors: Array.isArray(manager.connectors) ? manager.connectors : [],
         errors,
       };
     }
@@ -750,6 +883,50 @@ window.__ModuleLoader__.load({
       ]);
     }
 
+    /** One official connector row: an installed bundle switch, or an install action when missing. */
+    function ConnectorRow({ item, t, busy, onToggle, onInstall }) {
+      const reason = item.reasonKey === undefined ? undefined : t(item.reasonKey);
+      const installing = busy === true;
+      const canInstall = item.installable === true && typeof onInstall === 'function' && !installing;
+      const installTitle = canInstall || installing ? undefined : t('installUnavailable');
+      return h('div', { className: 'spv-row' }, [
+        item.icon === undefined
+          ? h('span', { key: 'dot', className: 'spv-dot', 'data-tone': item.enabled ? 'on' : undefined })
+          : h('span', { key: 'icon', className: 'spv-connectorIcon' }, h('img', { src: item.icon, alt: '', width: 20, height: 20 })),
+        h('span', { key: 'main', className: 'spv-rowMain' }, [
+          h('span', { key: 'name', className: 'spv-rowName', title: item.name }, item.title),
+          item.description === '' ? null : h('span', { key: 'sub', className: 'spv-rowSub', title: item.description }, item.description),
+        ]),
+        h(
+          'span',
+          { key: 'end', className: 'spv-rowEnd' },
+          item.installed
+            ? h(Switch, {
+                checked: item.enabled,
+                disabled: !item.editable || installing,
+                label: `${t(item.enabled ? 'disable' : 'enable')}: ${item.title}`,
+                title: item.editable ? (item.enabled ? t('disable') : t('enable')) : reason,
+                onChange: (next) => onToggle('bundle', item, next),
+              })
+            : h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'spv-button',
+                  'data-connector': item.name,
+                  'aria-label': `${t('install')}: ${item.title}`,
+                  disabled: !canInstall,
+                  title: installTitle,
+                  onClick: () => {
+                    if (canInstall) onInstall(item);
+                  },
+                },
+                installing ? t('installing') : t('install'),
+              ),
+        ),
+      ]);
+    }
+
     /** One skill row: identity, description, and the manual-only marker. */
     function SkillRow({ item, t }) {
       return h('div', { className: 'spv-row' }, [
@@ -821,14 +998,36 @@ window.__ModuleLoader__.load({
     }
 
     /** The whole MCP tab body. */
-    function McpTab({ snapshot, t, onToggle }) {
-      if (snapshot.errors.manager !== undefined) return h(ErrorBanner, { text: snapshot.errors.manager, t });
+    function McpTab({ snapshot, t, busy, onToggle, onInstall }) {
+      const connectors = Array.isArray(snapshot.connectors) ? snapshot.connectors : [];
       const items = snapshot.mcp;
-      if (items.length === 0) return h('p', { className: 'spv-note' }, t('emptyMcp'));
-      return h('div', { className: 'spv-group' }, [
-        h(GroupTitle, { key: 'title', label: t('groupMcp'), count: items.length }),
-        ...items.map((item) => h(McpRow, { key: item.key, item, t, onToggle })),
-      ]);
+      const sections = [];
+
+      if (snapshot.errors.bundles !== undefined) {
+        sections.push(h(ErrorBanner, { key: 'connectorsError', text: snapshot.errors.bundles, t }));
+      } else if (connectors.length > 0) {
+        sections.push(
+          h('div', { key: 'connectors', className: 'spv-group' }, [
+            h(GroupTitle, { key: 'title', label: t('groupConnectors'), count: connectors.length }),
+            ...connectors.map((item) => h(ConnectorRow, { key: item.key, item, t, busy: busy === item.key, onToggle, onInstall })),
+          ]),
+        );
+      }
+
+      if (snapshot.errors.manager !== undefined) {
+        sections.push(h(ErrorBanner, { key: 'mcpError', text: snapshot.errors.manager, t }));
+      } else if (items.length === 0) {
+        sections.push(h('p', { key: 'emptyMcp', className: 'spv-note' }, t('emptyMcp')));
+      } else {
+        sections.push(
+          h('div', { key: 'mcp', className: 'spv-group' }, [
+            h(GroupTitle, { key: 'title', label: t('groupMcp'), count: items.length }),
+            ...items.map((item) => h(McpRow, { key: item.key, item, t, onToggle })),
+          ]),
+        );
+      }
+
+      return sections;
     }
 
     /** The whole skills tab body. */
@@ -984,6 +1183,7 @@ window.__ModuleLoader__.load({
 
       const snapshot = state.status === 'ready' ? state.snapshot : undefined;
       const mcp = snapshot === undefined ? [] : snapshot.mcp;
+      const connectors = snapshot === undefined ? [] : snapshot.connectors === undefined ? [] : snapshot.connectors;
       const skills = snapshot === undefined ? [] : snapshot.skills;
       const bundles = snapshot === undefined ? [] : snapshot.bundles;
       const plugins = snapshot === undefined ? [] : snapshot.plugins;
@@ -995,7 +1195,7 @@ window.__ModuleLoader__.load({
             : t('preset', { name: snapshot.presetIsDefault ? `${snapshot.presetName} · ${t('defaultPreset')}` : snapshot.presetName });
 
       const tabs = [
-        { id: 'mcp', label: t('tabMcp'), count: mcp.length },
+        { id: 'mcp', label: t('tabMcp'), count: mcp.length + connectors.length },
         { id: 'skills', label: t('tabSkills'), count: skills.length },
         { id: 'plugins', label: t('tabPlugins'), count: bundles.length },
       ];
@@ -1032,13 +1232,39 @@ window.__ModuleLoader__.load({
         onToggle(kind, item, enabled);
       };
 
+      const onInstall = (item) => {
+        const action = props.installBundle;
+        if (typeof action !== 'function' || item.installSpec === undefined) {
+          setNotice({ tone: 'error', text: t('installUnavailable') });
+          return;
+        }
+        if (busy === item.key) return;
+        setBusy(item.key);
+        setNotice(undefined);
+        Promise.resolve()
+          .then(() => action(item.installSpec))
+          .then((change) => {
+            const application = change !== null && typeof change === 'object' ? change.application : undefined;
+            if (application === 'restart-required') setNotice({ tone: 'warn', text: t('restartRequired') });
+            else if (application === 'overridden') setNotice({ tone: 'warn', text: t('overridden') });
+            setRequest((value) => value + 1);
+          })
+          .catch((error) => {
+            setNotice({ tone: 'error', text: t('installFailed', { message: errorText(error) }) });
+            setRequest((value) => value + 1);
+          })
+          .then(() => {
+            setBusy('');
+          });
+      };
+
       const body = [];
       if (state.status === 'error') {
         body.push(h(ErrorBanner, { key: 'error', text: state.message === undefined ? t('error') : `${t('error')} · ${state.message}`, t, onRetry: () => setRequest((value) => value + 1) }));
       } else if (state.status === 'loading' || state.status === 'idle') {
         body.push(h('p', { key: 'loading', className: 'spv-note', role: 'status' }, t('loading')));
       } else if (activeTab === 'mcp') {
-        body.push(h(McpTab, { key: 'mcp', snapshot, t, onToggle: toggleWithBusy }));
+        body.push(h(McpTab, { key: 'mcp', snapshot, t, busy, onToggle: toggleWithBusy, onInstall }));
       } else if (activeTab === 'skills') {
         body.push(h(SkillsTab, { key: 'skills', snapshot, t }));
       } else {
@@ -1182,6 +1408,10 @@ window.__ModuleLoader__.load({
 
       const setBundleEnabled = async (name, enabled) => unwrapChange(await ctx.remote.pluginManager.setBundleEnabled(name, enabled));
 
+      const installBundle = async (spec) => unwrapChange(
+        await ctx.remote.pluginManager.installBundle(spec, { enabled: true }),
+      );
+
       const setMcpServerEnabled = async (id, enabled, revision) => {
         if (typeof revision !== 'string' || revision === '') throw new Error('MCP server revision is unavailable');
         const result = await ctx.remote.connectors.setServerEnabled(id, enabled, revision);
@@ -1208,6 +1438,7 @@ window.__ModuleLoader__.load({
           ),
           setPluginEnabled,
           setBundleEnabled,
+          installBundle,
           setMcpServerEnabled,
         }),
       }, SessionPluginView));

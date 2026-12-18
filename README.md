@@ -1,14 +1,16 @@
 # 会话插件与能力 · Session Plugin View
 
-DeepSeek Harness 的会话级 **插件 / MCP / 技能** 面板：会话标题栏右上角一个小图标，展开即可看到当前会话用到的插件、MCP 服务与技能，并可直接开关 MCP 与插件包。
+DeepSeek Harness 的会话级 **插件 / MCP / 技能** 面板：会话标题栏右上角一个小图标，展开即可看到当前会话用到的插件、MCP 服务、官方连接器与技能，并可直接开关、安装。
 
 A session-scoped plugin, MCP and skills panel for DeepSeek Harness, opened from a small icon at the top-right of the conversation header.
 
 ## 功能
 
-- **MCP**：列出 profile 中配置的 MCP 服务（`@deepseek-ai/dsh-mcp-client` 条目），逐行开关，立即生效。
+- **MCP 与官方连接器**：一个标签页内分两组：
+  - **官方连接器**：列出 DSH 的飞书、企业微信、钉钉、腾讯会议、Notion、腾讯文档、Linear 七个官方 bundle；未安装的直接点「安装」，已安装的逐行启停。它们不是 MCP 服务条目（不会出现在 `connectors.watchServers` 里），而是通过 `pluginManager` 的官方 bundle 接口管理。
+  - **自定义 MCP 服务**：列出 profile 中配置的 MCP 服务（`@deepseek-ai/dsh-mcp-manager/server` 条目，含旧版 `@deepseek-ai/dsh-mcp-client` 回退），逐行开关，立即生效。
 - **技能**：当前会话可用技能、说明与「仅手动」标记。
-- **插件**：已安装插件包可整体启停；当前会话插件显示挂载状态（已挂载 / 条件启用 / 启动失败 / 已停用）。
+- **插件**：已安装插件包（含已安装的官方连接器）可整体启停；当前会话插件显示挂载状态（已挂载 / 条件启用 / 启动失败 / 已停用）。
 - **Star 支持作者**：标签栏「MCP / 技能 / 插件」后有一个红心按钮，显示 GitHub 实时 Star 数；点击直接打开本仓库，在 GitHub 上点 Star 即可支持插件持续更新。
 - 面板 portal 到 `document.body`，点击外部或 Esc 关闭；只读行会说明不能修改的原因。
 
@@ -40,7 +42,7 @@ dsh plugin --profile desktop add link:<本仓库绝对路径>
 
 - DSH `>=0.3.0-rc.3 <0.4.0-0`（使用新版原生连接器与插件管理接口；不再兼容旧版内部接口）
 - 以 bundle 形式安装（声明 `dsh.bundle.patch`），客户端入口 `exports["./client"]`。
-- MCP 服务本身需要在 profile 的 `cordis.patch.yml` 中先配置；面板只负责展示和启停。
+- 自定义 MCP 服务本身需要在 profile 的 `cordis.patch.yml` 中先配置；面板只负责展示和启停。官方连接器可直接在面板里安装、启停。
 
 ## 仓库结构
 

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Session Plugin View",
-    "description": "Shows the plugins mounted in the current session with their capabilities, plus the available MCP servers and skills."
+    "description": "Shows and manages the plugins mounted in the current session, official connectors, custom MCP servers, and available skills."
   }
 }

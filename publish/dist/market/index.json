@@ -5,8 +5,8 @@
     "zh": "我的 DSH 插件源"
   },
   "description": {
-    "en": "DSH plugins published from this repository.",
-    "zh": "来自本仓库的 DSH 插件。"
+    "en": "List and manage the plugins, official connectors, custom MCP servers and skills of the current session from the conversation header, with install and enable controls plus a GitHub star shortcut.",
+    "zh": "从会话标题栏查看并管理当前会话的插件、官方连接器、自定义 MCP 服务与技能，支持安装与启停，并可用红心按钮一键前往 GitHub 点 Star。"
   },
   "metadata": {
     "categories": {
@@ -66,8 +66,8 @@
       },
       "versions": [
         {
-          "version": "1.2.1",
-          "publishTimestamp": 1797481466,
+          "version": "1.2.2",
+          "publishTimestamp": 1797576256,
           "source": {
             "type": "npm",
             "registry": "https://registry.npmjs.org/"

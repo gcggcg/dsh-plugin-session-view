@@ -40,9 +40,10 @@ dsh plugin --profile desktop add link:<本仓库绝对路径>
 
 ## 兼容性
 
-- DSH `>=0.3.0-rc.3 <0.4.0-0`（使用新版原生连接器与插件管理接口；不再兼容旧版内部接口）
+- DSH `^0.4.0-rc.2`（使用 DSH 0.4 的 Cordis 命名空间服务注入、原生连接器与插件管理接口）
 - 以 bundle 形式安装（声明 `dsh.bundle.patch`），客户端入口 `exports["./client"]`。
 - 自定义 MCP 服务本身需要在 profile 的 `cordis.patch.yml` 中先配置；面板只负责展示和启停。官方连接器可直接在面板里安装、启停。
+- 原生 MCP 与官方连接器管理依赖 DSH 的 `@deepseek-ai/dsh-client-ui-connectors` 客户端 bundle（DSH 桌面版默认包含）。若 profile 未启用该 bundle，客户端将因缺少 `remote:connectors` 服务而不激活。
 
 ## 仓库结构
 

@@ -18,7 +18,7 @@
 //   --timestamp 1793072838       market publishTimestamp (default: npm time of
 //                                --version when reachable, else now in seconds)
 //   --all-versions               list every published npm version in the index
-//   --dsh-range ">=0.3.0-rc.3 <0.4.0-0"
+//   --dsh-range "^0.4.0-rc.2"
 //   --dry-run                    build and validate without querying npm
 //
 // The script is dependency-free and only reads the plugin sources next to it.
@@ -32,7 +32,7 @@ const DIST = join(HERE, 'dist');
 const NPM_DIR = join(DIST, 'npm');
 const MARKET_DIR = join(DIST, 'market');
 
-const DEFAULT_DSH_RANGE = '>=0.3.0-rc.3 <0.4.0-0';
+const DEFAULT_DSH_RANGE = '^0.4.0-rc.2';
 const DEFAULT_NAME = 'dsh-plugin-session-view';
 
 function parseArgs(argv) {
@@ -193,7 +193,7 @@ const readme = `# 会话插件与能力 · Session Plugin View
 
 ## 功能 / Features
 
-- **MCP**：列出 profile 里配置的 MCP 服务（\`@deepseek-ai/dsh-mcp-client\` 条目），逐行开关，立即生效。
+- **MCP**：列出 profile 里配置的 MCP 服务（\`@deepseek-ai/dsh-mcp-manager/server\` 原生条目，含旧版 \`@deepseek-ai/dsh-mcp-client\` 回退），逐行开关，立即生效。
 - **技能 / Skills**：列出当前会话可用技能及其说明、是否仅供手动调用。
 - **插件 / Plugins**：「已安装插件包」可整体启停；「当前会话插件」显示预设组成的挂载状态（已挂载 / 条件启用 / 启动失败 / 已停用）。
 - **GitHub Star**：标签栏「MCP / 技能 / 插件」后的红心按钮显示实时 Star 数，点击直接打开仓库，在 GitHub 上点 Star 支持作者。

@@ -171,8 +171,11 @@ window.__ModuleLoader__.load({
       '.spv-visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}',
     ].join('');
 
-    /** The one module specifier that marks a configured MCP server row. */
-    const MCP_MODULE_SUFFIX = 'dsh-mcp-client';
+    /**
+     * Module specifiers that mark a configured MCP server row: the native DSH
+     * managed-server row and the legacy Loader bridge row.
+     */
+    const MCP_MODULE_SUFFIXES = ['dsh-mcp-client', 'dsh-mcp-manager/server'];
 
     /** Maximum rows the panel keeps rendering for one section before it truncates. */
     const ROW_LIMIT = 200;
@@ -283,7 +286,10 @@ window.__ModuleLoader__.load({
 
     /** Whether one Loader row is an MCP server bridge. */
     function isMcpRow(moduleName) {
-      return typeof moduleName === 'string' && moduleName.endsWith(MCP_MODULE_SUFFIX);
+      return (
+        typeof moduleName === 'string' &&
+        MCP_MODULE_SUFFIXES.some((suffix) => moduleName.endsWith(suffix))
+      );
     }
 
     /** Safe error text for notices and the error state. */
@@ -390,7 +396,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Read DSH 0.3.x managed MCP servers from the official connectors service.
+     * Read DSH managed MCP servers from the official connectors service.
      *
      * `watchServers` is a stream, not a request/response call. Take its first
      * snapshot and dispose the temporary subscription; a toggle writes through
@@ -477,8 +483,8 @@ window.__ModuleLoader__.load({
     /**
      * Read the profile-side rows the plugin manager can persist: managed MCP
      * servers, installed plugin bundles and the official connector catalog.
-     * The legacy Loader MCP projection is kept only for runtimes that predate
-     * the native managed server rows.
+     * The legacy Loader MCP projection is kept only for runtimes that do not
+     * expose the native managed server rows.
      */
     async function readManagerRows(ctx, resolveText) {
       const remote = ctx.remote;
@@ -592,9 +598,10 @@ window.__ModuleLoader__.load({
     async function loadSkills(ctx, sessionId) {
       if (typeof sessionId !== 'string' || sessionId === '') return [];
       try {
-        // `remote.skills` is a generated `remote.<namespace>` Service: reading it
-        // without the matching `inject` entry throws, so the whole read stays inside
-        // the try even though this section only degrades the panel.
+        // `remote.skills` is the generated `skills` Remote exposed on the root
+        // `remote` service. Cordis 4.3 gates access on the namespaced inject key
+        // `remote:skills`, so the whole read stays inside the try even though
+        // this section only degrades the panel.
         const skillsRemote = ctx.remote === undefined || ctx.remote === null ? undefined : ctx.remote.skills;
         if (skillsRemote === undefined || typeof skillsRemote.list !== 'function') return [];
         const result = await ctx.sessions.using(sessionId, { source: 'sessionPluginView' }, async (reference) => {
@@ -1342,13 +1349,12 @@ window.__ModuleLoader__.load({
     /**
      * Services the header trigger and its data reads require.
      *
-     * `remote.pluginInventory`, `remote.skills` and `remote.pluginManager` are
-     * generated `remote.<namespace>` Services, not plain properties of
-     * `ctx.remote`: Cordis only resolves such a child service for a fiber that
-     * names it in `inject`, and an undeclared read throws
-     * `cannot get property "<name>" without inject`.
+     * The generated Remote namespaces (`pluginInventory`, `skills`,
+     * `pluginManager`, `connectors`) are injected through Cordis 4.3's
+     * namespaced service keys (`remote:<namespace>`); reads still go through
+     * `ctx.remote.<namespace>` once access is granted.
      */
-    const inject = ['slots', 'locale', 'remote', 'remote.pluginInventory', 'remote.skills', 'remote.pluginManager', 'remote.connectors', 'sessions'];
+    const inject = ['slots', 'locale', 'remote', 'remote:pluginInventory', 'remote:skills', 'remote:pluginManager', 'remote:connectors', 'sessions'];
 
     /**
      * Client plugin body: register dictionaries, the panel stylesheet, and the

@@ -16,7 +16,7 @@ let captured;
 const sandbox = {
   window: {
     __ModuleLoader__: { load: (row) => { captured = row; } },
-    __DSH_BOOT__: { release: { version: '0.3.0-rc.3' } },
+    __DSH_BOOT__: { release: { version: '0.4.0-rc.2' } },
   },
   console,
 };
@@ -63,14 +63,14 @@ const factoryRequire = (specifier) => {
 const client = captured.factory(factoryRequire);
 assert.deepEqual(
   client.inject,
-  ['slots', 'locale', 'remote', 'remote.pluginInventory', 'remote.skills', 'remote.pluginManager', 'remote.connectors', 'sessions'],
+  ['slots', 'locale', 'remote', 'remote:pluginInventory', 'remote:skills', 'remote:pluginManager', 'remote:connectors', 'sessions'],
   'client inject roster',
 );
 
-// Regression guard: Cordis resolves a generated `remote.<namespace>` as a child
-// Service, and reading one that the fiber does not list in `inject` throws
-// `cannot get property "<name>" without inject`. Every remote namespace the
-// bundle reads must therefore be declared.
+// Regression guard: Cordis 4.3 resolves a generated Remote namespace through a
+// namespaced `remote:<namespace>` service key, while the bundle still reads it
+// as `ctx.remote.<namespace>`. Every namespace read must be declared with the
+// colon form; the dotted form is the legacy spelling and no longer grants access.
 // `remote.$stream` is a method on the root remote service, not a generated
 // remote namespace, so it does not belong in the injection roster.
 const remoteReads = new Set(
@@ -81,8 +81,12 @@ const remoteReads = new Set(
 assert.ok(remoteReads.size > 0, 'the bundle reads at least one remote namespace');
 for (const namespace of remoteReads) {
   assert.ok(
-    client.inject.includes(`remote.${namespace}`),
-    `inject declares remote.${namespace} (read by client.js)`,
+    client.inject.includes(`remote:${namespace}`),
+    `inject declares remote:${namespace} (read by client.js)`,
+  );
+  assert.ok(
+    !client.inject.includes(`remote.${namespace}`),
+    `inject does not use legacy dotted key remote.${namespace}`,
   );
 }
 
@@ -160,6 +164,7 @@ const presetRows = [
   { entryId: 'include:tool-web', moduleName: '@deepseek-ai/dsh-tool-web', enabled: true, fiberPhase: 'active' },
   { entryId: 'include:tool-todo', moduleName: '@deepseek-ai/dsh-tool-todo', enabled: false, fiberPhase: null },
   { entryId: 'include:tool-goal', moduleName: '@deepseek-ai/dsh-tool-goal', enabled: true, fiberPhase: 'failed', meta: { error: 'boom' } },
+  { entryId: 'include:mcp-native-preset', moduleName: '@deepseek-ai/dsh-mcp-manager/server', enabled: true, fiberPhase: 'active' },
   { entryId: 'include:mcp-github', moduleName: '@deepseek-ai/dsh-mcp-client', enabled: true, fiberPhase: 'active' },
 ];
 const inventory = {
@@ -173,6 +178,7 @@ const inventory = {
 };
 const pluginRows = [
   { entryId: 'include:mcp-github', moduleName: '@deepseek-ai/dsh-mcp-client', enabled: true, fiberPhase: 'active', patchId: 'mcp-github', meta: { title: { en: 'GitHub MCP', 'zh-CN': 'GitHub MCP' }, description: { zh: '仓库与 issue 读取' } } },
+  { entryId: 'include:mcp-native', moduleName: '@deepseek-ai/dsh-mcp-manager/server', enabled: true, fiberPhase: 'active', patchId: 'mcp-native', meta: { title: { en: 'Native MCP', zh: '原生 MCP' }, description: { zh: '托管 MCP' } } },
   { entryId: 'include:mcp-web', moduleName: '@deepseek-ai/dsh-mcp-client', enabled: false, fiberPhase: null, readOnlyReason: 'management-required', meta: { title: 'Web MCP' } },
   { entryId: 'include:tool-plugin-manager', moduleName: '@deepseek-ai/dsh-plugin-manager/tools', enabled: false, fiberPhase: null, patchId: 'tool-plugin-manager' },
 ];
@@ -186,7 +192,7 @@ const bundles = [
     enabled: true,
     installed: true,
     availability: 'profile',
-    version: '0.3.0-rc.3',
+    version: '0.4.0-rc.2',
     rows: [{ rowId: 'dingtalk' }],
     meta: {
       title: { 'zh-CN': '钉钉', en: 'DingTalk' },
@@ -256,10 +262,11 @@ assert.equal(usedRetain, 1);
 
 // MCP rows: profile rows are togglable, preset-provided rows are read-only, and
 // the same server is not listed twice.
-assert.deepEqual(snapshot.mcp.map((item) => item.title), ['mcp-github', 'mcp-web']);
-assert.deepEqual(snapshot.mcp.map((item) => item.enabled), [true, false]);
-assert.deepEqual(snapshot.mcp.map((item) => item.editable), [true, false]);
-assert.equal(snapshot.mcp[1].reasonKey, 'readOnlyManagement');
+assert.deepEqual(snapshot.mcp.map((item) => item.title), ['mcp-github', 'mcp-native', 'mcp-web', 'mcp-native-preset']);
+assert.deepEqual(snapshot.mcp.map((item) => item.enabled), [true, true, false, true]);
+assert.deepEqual(snapshot.mcp.map((item) => item.editable), [true, true, false, false]);
+assert.equal(snapshot.mcp[2].reasonKey, 'readOnlyManagement');
+assert.equal(snapshot.mcp[3].reasonKey, 'readOnlyPreset');
 
 // Bundles: only installed bundles are listed, and only installed profile bundles toggle.
 assert.deepEqual(snapshot.bundles.map((item) => item.name), ['dsh-plugin-whale-pet', '@xbzbing/dsh-git-panel', '@deepseek-ai/dsh-dingtalk']);
@@ -289,8 +296,8 @@ assert.deepEqual(snapshot.connectors.map((item) => item.enabled), [false, false,
 assert.deepEqual(snapshot.connectors.map((item) => item.editable), [false, false, true, false, false, false, false]);
 assert.deepEqual(snapshot.connectors.map((item) => item.installable), [true, true, false, true, true, true, true]);
 assert.equal(snapshot.connectors[2].installSpec, undefined, 'an installed connector exposes no install target');
-assert.equal(snapshot.connectors[0].installSpec, '@deepseek-ai/dsh-feishu@0.3.0-rc.3', 'the boot release builds a missing connector install spec');
-assert.equal(snapshot.connectors[4].installSpec, '@deepseek-ai/dsh-notion@0.3.0-rc.3');
+assert.equal(snapshot.connectors[0].installSpec, '@deepseek-ai/dsh-feishu@0.4.0-rc.2', 'the boot release builds a missing connector install spec');
+assert.equal(snapshot.connectors[4].installSpec, '@deepseek-ai/dsh-notion@0.4.0-rc.2');
 assert.equal(snapshot.connectors[2].icon, 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=');
 assert.equal(snapshot.connectors[0].icon, undefined, 'a missing connector has no package metadata icon');
 assert.ok(snapshot.mcp.every((item) => !String(item.key).startsWith('connector#')), 'connectors are not part of the MCP server rows');
@@ -311,9 +318,9 @@ assert.equal(applied.application, 'applied');
 assert.deepEqual(toggleCalls.at(-1), ['plugin', 'include:mcp-web', true]);
 await injected.setBundleEnabled('dsh-plugin-whale-pet', false);
 assert.deepEqual(toggleCalls.at(-1), ['bundle', 'dsh-plugin-whale-pet', false]);
-const installedConnector = await injected.installBundle('@deepseek-ai/dsh-notion@0.3.0-rc.3');
+const installedConnector = await injected.installBundle('@deepseek-ai/dsh-notion@0.4.0-rc.2');
 assert.equal(installedConnector.application, 'applied');
-assert.deepEqual(toggleCalls.at(-1), ['install', '@deepseek-ai/dsh-notion@0.3.0-rc.3', { enabled: true }]);
+assert.deepEqual(toggleCalls.at(-1), ['install', '@deepseek-ai/dsh-notion@0.4.0-rc.2', { enabled: true }]);
 
 // In-band business failures become rejections carrying the error code.
 ctx.remote.pluginManager.setPluginEnabled = async () => ({
@@ -335,7 +342,8 @@ ctx.remote.pluginManager = {
   setBundleEnabled: async () => ({ ok: true, value: { application: 'applied' } }),
 };
 snapshot = await injected.load({ presetId: 'standard' });
-assert.equal(snapshot.mcp.length, 1, 'preset MCP row still listed when the manager read fails');
+assert.equal(snapshot.mcp.length, 2, 'preset MCP rows still listed when the manager read fails');
+assert.deepEqual(snapshot.mcp.map((item) => item.title), ['mcp-native-preset', 'mcp-github']);
 assert.equal(snapshot.errors.manager, 'manager offline');
 assert.deepEqual(snapshot.plugins.map((item) => item.title), ['命令行', 'tool-web', 'tool-goal']);
 
@@ -434,7 +442,7 @@ assert.equal(starLink.props.target, '_blank', 'star link opens the repository in
 assert.ok(String(starLink.props.rel).includes('noopener'), 'star link sets rel=noopener');
 assert.ok(seen.some((node) => node.props?.role === 'switch'), 'MCP switch renders');
 let mcpSwitches = seen.filter((node) => node.props?.role === 'switch');
-assert.equal(mcpSwitches.length, 3, 'one switch per custom MCP row and installed official connector');
+assert.equal(mcpSwitches.length, 5, 'one switch per custom MCP row and installed official connector');
 assert.equal(seen.filter((node) => node.props?.className === 'spv-connectorIcon').length, 1, 'an installed connector renders its package metadata icon');
 for (const title of ['飞书', '企业微信', '钉钉', '腾讯会议', 'Notion', '腾讯文档', 'Linear']) {
   assert.ok(seen.some((node) => Array.isArray(node.children) && node.children.includes(title)), `official connector ${title} renders`);
@@ -449,7 +457,7 @@ const installCallsBefore = toggleCalls.filter((entry) => entry[0] === 'install')
 notionInstall.props.onClick();
 await new Promise((resolve) => setImmediate(resolve));
 assert.equal(toggleCalls.filter((entry) => entry[0] === 'install').length, installCallsBefore + 1, 'Install calls installBundle');
-assert.deepEqual(toggleCalls.at(-1), ['install', '@deepseek-ai/dsh-notion@0.3.0-rc.3', { enabled: true }]);
+assert.deepEqual(toggleCalls.at(-1), ['install', '@deepseek-ai/dsh-notion@0.4.0-rc.2', { enabled: true }]);
 
 const dingtalkSwitch = seen.find((node) => node.props?.role === 'switch' && String(node.props['aria-label']).includes('钉钉'));
 assert.ok(dingtalkSwitch, 'the installed official connector has its switch');
@@ -487,7 +495,7 @@ for (const status of ['loading', 'error']) {
 tree = render({ t: undefined, useProjection: undefined });
 assert.ok(tree);
 
-// ---- DSH 0.3.x native managed MCP servers --------------------------------
+// ---- DSH native managed MCP servers ---------------------------------------
 // `connectors.watchServers` is a stream. The panel consumes one snapshot,
 // acknowledges and disposes that subscription, and toggles by revision through
 // the official service rather than writing the old Loader row API.
@@ -554,10 +562,10 @@ ctx.sessions = {
 const nativeSnapshot = await injected.load({ presetId: 'standard' });
 assert.equal(nativeSnapshot.errors.manager, undefined);
 assert.equal(nativeSnapshot.mcpRevision, 'revision-1');
-assert.deepEqual(nativeSnapshot.mcp.map((item) => item.title), ['gitnexus', 'obsidian', 'broken', 'opaque', 'mcp-github']);
-assert.deepEqual(nativeSnapshot.mcp.map((item) => item.enabled), [true, false, true, true, true]);
+assert.deepEqual(nativeSnapshot.mcp.map((item) => item.title), ['gitnexus', 'obsidian', 'broken', 'opaque', 'mcp-native-preset', 'mcp-github']);
+assert.deepEqual(nativeSnapshot.mcp.map((item) => item.enabled), [true, false, true, true, true, true]);
 assert.deepEqual(nativeSnapshot.mcp.slice(0, 4).map((item) => item.action), ['connector', 'connector', 'connector', 'connector']);
-assert.deepEqual(nativeSnapshot.mcp.map((item) => item.editable), [true, true, true, false, false]);
+assert.deepEqual(nativeSnapshot.mcp.map((item) => item.editable), [true, true, true, false, false, false]);
 assert.equal(nativeSnapshot.mcp[2].description, 'handshake failed');
 assert.equal(nativeSnapshot.mcp[2].state, 'failed');
 assert.equal(nativeSnapshot.mcp[3].reasonKey, 'readOnlyUnrecognized');
@@ -595,8 +603,8 @@ tree = render({ ...baseProps, setMcpServerEnabled: injected.setMcpServerEnabled 
 seen = [];
 walk(tree, (node) => seen.push(node));
 const nativeSwitches = seen.filter((node) => node.props?.role === 'switch');
-assert.equal(nativeSwitches.length, 6, 'one switch per native/preset MCP row and installed official connector');
-assert.equal(nativeSwitches.filter((node) => node.props.disabled).length, 2, 'unreadable and preset rows are not switchable');
+assert.equal(nativeSwitches.length, 7, 'one switch per native/preset MCP row and installed official connector');
+assert.equal(nativeSwitches.filter((node) => node.props.disabled).length, 3, 'unreadable and preset rows are not switchable');
 const obsidianSwitch = nativeSwitches.find((node) => String(node.props['aria-label']).includes('obsidian'));
 assert.ok(obsidianSwitch, 'native server switch is labelled with its server name');
 const beforeClickCalls = connectorCalls.length;
